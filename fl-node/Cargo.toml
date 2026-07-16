@@ -1,0 +1,24 @@
+[package]
+name = "fl-node"
+version = "0.1.0"
+edition = "2021"
+description = "SovereignDNA Phase-4 live federated-learning node: a networked entrypoint that exchanges DP-noised, secure-masked aggregate shares over a real HTTP JSON-RPC boundary. Build-proof of the PR#114 transport seam over the wire (no GPL rings crate linked). SYNTHETIC DATA ONLY."
+license = "MIT OR Apache-2.0"
+
+# std-only networking (TcpListener/TcpStream). Only serde is pulled for the exact
+# same JSON wire shapes PR#114 uses, so this crate has ZERO dependency on the
+# GPL-3.0 rings crate — the process-separation boundary is preserved.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bin]]
+name = "broker"
+path = "src/bin/broker.rs"
+
+[[bin]]
+name = "node"
+path = "src/bin/node.rs"
+
+[profile.release]
+opt-level = 2

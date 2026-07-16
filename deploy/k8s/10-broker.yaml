@@ -1,0 +1,85 @@
+# SovereignDNA Phase-4 LIVE FL network — round-coordinator BROKER.
+# SYNTHETIC DATA ONLY — no real genomic data, ever.
+#
+# Long-running JSON-RPC topic server (std stand-in for a `rings` daemon).
+# Reached ONLY in-cluster via DNS `fl-broker:8645` (ClusterIP; firewall
+# fl-allow-internal-8645 restricts tcp:8645 to 10.20.0.0/20 — never expose
+# an external IP for this service).
+#
+# NOTE: broker topic state is IN-MEMORY. If this pod restarts mid-round,
+# re-run the round Job (delete + re-apply 20-round-job.yaml, or bump FL_ROUND).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fl-broker
+  namespace: sovereigndna-fl
+  labels:
+    app: fl-broker
+    app.kubernetes.io/part-of: sovereigndna-fl
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fl-broker
+  template:
+    metadata:
+      labels:
+        app: fl-broker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001    # `flnode` user baked into the image
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: broker
+          image: us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.0
+          # Image ENTRYPOINT dispatches on first arg: `broker <bind-addr>`.
+          args: ["broker", "0.0.0.0:8645"]
+          ports:
+            - name: jsonrpc
+              containerPort: 8645
+              protocol: TCP
+          # Autopilot: explicit requests on every container (limits are
+          # auto-set equal to requests by Autopilot).
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+              ephemeral-storage: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            tcpSocket:
+              port: 8645
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8645
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+# In-cluster DNS name the nodes use: fl-broker.sovereigndna-fl.svc (short:
+# `fl-broker` from within the namespace). ClusterIP ONLY — do not change to
+# LoadBalancer/NodePort (east-west only, per firewall design).
+apiVersion: v1
+kind: Service
+metadata:
+  name: fl-broker
+  namespace: sovereigndna-fl
+  labels:
+    app: fl-broker
+spec:
+  type: ClusterIP
+  selector:
+    app: fl-broker
+  ports:
+    - name: jsonrpc
+      port: 8645
+      targetPort: 8645
+      protocol: TCP

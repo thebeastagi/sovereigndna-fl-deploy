@@ -1,0 +1,107 @@
+# SovereignDNA Phase-4 LIVE FL network — first live 3-node SYNTHETIC round.
+# SYNTHETIC DATA ONLY — no real genomic data, ever.
+#
+# WHY A JOB (not StatefulSet/Deployment): fl-node `node` is a run-to-completion
+# process — publish one DP-noised+masked share, (aggregator: collect + print
+# aggregate), exit 0. A Deployment/StatefulSet would RESTART pods after success,
+# republishing duplicate shares into the round topic and permanently breaking
+# the aggregator's exact-count collect. An Indexed Job (completions=3) is the
+# correct primitive: JOB_COMPLETION_INDEX 0..2 → FL_NODE_INDEX 0..2.
+#
+# INDEX SEMANTICS (important): the pairwise-mask math in lib.rs derives masks
+# for peers j in 0..FL_NODES, so node indices MUST be exactly 0..N-1 (0,1,2) —
+# NOT 1..3 — or the masks do not cancel. Index 0 doubles as the aggregator.
+#
+# All nodes set FL_REGISTER=1 (topic registration is idempotent on the broker)
+# so there is no start-ordering dependency. If the broker isn't ready yet a
+# node fails fast BEFORE publishing and the Job retries it — no duplicates.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fl-round-1
+  namespace: sovereigndna-fl
+  labels:
+    app: fl-node
+    app.kubernetes.io/part-of: sovereigndna-fl
+spec:
+  completionMode: Indexed
+  completions: 3
+  parallelism: 3
+  backoffLimit: 12
+  ttlSecondsAfterFinished: 86400   # keep pods/logs for 24h for verification
+  template:
+    metadata:
+      labels:
+        app: fl-node
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001    # `flnode` user baked into the image
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fl-node
+          image: us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.0
+          # Map the Job completion index → FL_NODE_INDEX; index 0 = aggregator.
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              export FL_NODE_INDEX="${JOB_COMPLETION_INDEX}"
+              if [ "${JOB_COMPLETION_INDEX}" = "0" ]; then
+                export FL_ROLE=aggregator
+              fi
+              echo "[k8s] starting fl node index=${FL_NODE_INDEX} role=${FL_ROLE:-node} (SYNTHETIC DATA ONLY)"
+              exec /usr/local/bin/node
+          env:
+            - name: FL_BROKER
+              value: "fl-broker:8645"      # in-cluster DNS ONLY (never external IP)
+            - name: FL_NODES
+              value: "3"
+            - name: FL_ROUND
+              value: "1"
+            - name: FL_ROUND_SEED
+              value: "424242"
+            - name: FL_CLIP_C
+              value: "1.0"
+            - name: FL_NOISE_Z
+              value: "1.0"
+            - name: FL_REGISTER
+              value: "1"                   # idempotent — safe on all nodes
+            - name: FL_AGG_WAIT_MS
+              value: "45000"               # aggregator grace so peers publish first
+            # ------------------------------------------------------------------
+            # OPTIONAL — GCS RoundManifest output (COMMENTED OUT by default).
+            # The v0.1.0 image does NOT yet write to GCS (engineer follow-up
+            # per ARCHITECTURE.md §8); this wiring is forward-compat so pods can
+            # write RoundManifests to gs://sovereigndna-fl-manifests using the
+            # deploy SA (bucket-scoped roles/storage.objectAdmin only).
+            # PREREQ: Kenny creates the secret first —
+            #   kubectl -n sovereigndna-fl create secret generic fl-gcs-key \
+            #     --from-file=key.json=/shared/agent-env/sovereigndna-fl/gcp-sovereigndna-fl-deploy-key.json
+            # Then uncomment the env var + volumeMounts + volumes blocks below.
+            # The round runs fine WITHOUT this.
+            # ------------------------------------------------------------------
+            # - name: GOOGLE_APPLICATION_CREDENTIALS
+            #   value: /var/secrets/gcp/key.json
+          # volumeMounts:
+          #   - name: fl-gcs-key
+          #     mountPath: /var/secrets/gcp
+          #     readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+              ephemeral-storage: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      # volumes:
+      #   - name: fl-gcs-key
+      #     secret:
+      #       secretName: fl-gcs-key
+      #       optional: true

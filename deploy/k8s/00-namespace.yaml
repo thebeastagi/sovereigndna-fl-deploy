@@ -1,0 +1,9 @@
+# SovereignDNA Phase-4 LIVE FL network — namespace.
+# SYNTHETIC DATA ONLY — no real genomic data, ever.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sovereigndna-fl
+  labels:
+    app.kubernetes.io/part-of: sovereigndna-fl
+    sovereigndna.fl/data-class: synthetic-only
