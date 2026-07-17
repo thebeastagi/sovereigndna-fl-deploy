@@ -18,7 +18,11 @@ RUN mkdir -p src/bin \
  && cargo build --release 2>/dev/null || true
 # Real sources
 COPY src ./src
-RUN cargo build --release --bins \
+# touch: copied sources can carry mtimes OLDER than the stub-stage artifacts
+# (e.g. via `gcloud builds submit` tarballs), which makes cargo skip rebuilding
+# the bins and ship the `fn main(){}` stubs. Force-dirty them.
+RUN touch src/lib.rs src/bin/*.rs \
+ && cargo build --release --bins \
  && cargo test --release --lib
 
 # ---- runtime ----

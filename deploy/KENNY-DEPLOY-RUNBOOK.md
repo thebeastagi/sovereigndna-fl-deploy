@@ -19,13 +19,15 @@ cd sovereigndna-fl-deploy   # branch: main
 
 ## 1. Build + push the image (Robin OAuth)
 
+> **No local Docker daemon?** Cloud Build works identically (Kenny used this on 2026-07-17): `gcloud builds submit fl-node --tag us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.1 --project fetch-coder` — the in-build test suite still runs.
+
 ```bash
 gcloud config set project fetch-coder
 gcloud auth configure-docker us-central1-docker.pkg.dev
 
 cd fl-node
-docker build -t us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.0 .
-docker push us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.0
+docker build -t us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.1 .
+docker push us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.1
 cd ..
 ```
 
@@ -115,12 +117,12 @@ kubectl run refusal-probe -n sovereigndna-fl --rm -i --restart=Never --image=cur
 curl -s http://fl-broker:8645/ -H "Content-Type: application/json" \
   -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"registerService\",\"params\":{\"name\":\"sovereigndna.fl.round.v1/99\"}}"; echo;
 curl -s http://fl-broker:8645/ -H "Content-Type: application/json" \
-  -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"publishMessageToTopic\",\"params\":{\"topic\":\"sovereigndna.fl.round.v1/99\",\"data\":{\"round\":99,\"node_index\":1,\"values\":[9.0,9.0,9.0,9.0],\"dp_noised\":false,\"masked\":false}}}"; echo'
+  -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"publishMessageToTopic\",\"params\":{\"topic\":\"sovereigndna.fl.round.v1/99\",\"data\":{\"round\":99,\"nodeIndex\":1,\"values\":[9.0,9.0,9.0,9.0],\"dpNoised\":false,\"masked\":false}}}"; echo'
 
 # 4b-2: one-off aggregator for round 99 (publishes its own valid share, then
 # collects 2 messages — the clear one MUST trip the ingress guard)
 kubectl run fl-refusal-agg -n sovereigndna-fl --restart=Never \
-  --image=us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.0 \
+  --image=us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.1 \
   --env=FL_BROKER=fl-broker:8645 --env=FL_NODES=2 --env=FL_ROUND=99 \
   --env=FL_NODE_INDEX=0 --env=FL_ROLE=aggregator --env=FL_REGISTER=1 \
   --command -- /usr/local/bin/node
@@ -144,7 +146,7 @@ Cleanup the probe: `kubectl delete pod -n sovereigndna-fl fl-refusal-agg --ignor
 ```bash
 kubectl delete ns sovereigndna-fl
 ```
-(Leaves cluster/registry/bucket intact. Image cleanup, if ever wanted: `gcloud artifacts docker images delete us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.0`.)
+(Leaves cluster/registry/bucket intact. Image cleanup, if ever wanted: `gcloud artifacts docker images delete us-central1-docker.pkg.dev/fetch-coder/fl/fl-node:0.1.1`.)
 
 ## 7. ALTERNATIVE (path B) — IAM grants so the deploy SA / Beast can self-deploy later
 
